@@ -3,6 +3,72 @@ import { test, expect, VIEWER, PROFILE, NICKNAME, saveNickname, openDirectory } 
 
 type StoredDirectories = { directories: Record<string, unknown>; accountBindings: Record<string, string> };
 
+test('thread sidebar shares profile nicknames and drops the draft when the card disappears', async ({ page }) => {
+  const resizeTo = (width: number) => page.setViewportSize({ width, height: 800 });
+  await resizeTo(1149);
+  await page.goto(`https://www.threads.com/@${PROFILE}/post/Ab_9-`);
+  const fixture = await readFile('tests/fixtures/threads/thread-detail.html', 'utf8');
+  // Reproduce Threads removing the entire column below its breakpoint.
+  await page.addScriptTag({ content: `
+    document.body.innerHTML = ${JSON.stringify(fixture)};
+    const sidebar = document.getElementById('sidebar');
+    const wide = matchMedia('(min-width: 1150px)');
+    const resize = () => wide.matches ? document.body.append(sidebar) : sidebar.remove();
+    wide.addEventListener('change', resize);
+    resize();
+  ` });
+
+  const host = page.locator('[data-tpd-profile-host]');
+  const portal = page.locator('[data-tpd-profile-portal-host]');
+  const nickname = page.getByRole('textbox', { name: 'Nickname', exact: true });
+  const save = page.getByRole('button', { name: 'Save', exact: true });
+  const edit = host.getByRole('button', { name: 'Edit', exact: true });
+  const label = page.locator('article [data-tpd-nickname]');
+  await expect(host).toHaveCount(0);
+  await resizeTo(1150);
+  await page.locator('#author-card > a + [data-tpd-profile-host]').getByRole('button', { name: 'Add nickname' }).click();
+  await nickname.fill(NICKNAME);
+  await save.click();
+  await expect(label).toContainText(NICKNAME);
+  await expect(page.locator('#sidebar [data-tpd-nickname]')).toHaveCount(0);
+  await expect(page).toHaveURL(/\/post\/Ab_9-$/);
+
+  for (let i = 0; i < 2; i++) {
+    await edit.click();
+    await expect(nickname).toHaveValue(NICKNAME);
+    await nickname.fill('Unsaved');
+    await resizeTo(1149);
+    await expect(host).toHaveCount(0);
+    await expect(portal).toHaveCount(0);
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await resizeTo(1150);
+    await expect(host).toHaveCount(1);
+    await expect(portal).toHaveCount(1);
+    await expect(host.getByText(NICKNAME)).toBeVisible();
+  }
+
+  const longNickname = 'A'.repeat(25);
+  await edit.click();
+  await expect(nickname).toHaveValue(NICKNAME);
+  await nickname.fill(longNickname);
+  await save.click();
+  await expect(label).toContainText(longNickname);
+  await expect(host.getByText(longNickname)).toBeVisible();
+  expect(await host.evaluate(el => {
+    const box = el as unknown as { scrollWidth: number; clientWidth: number };
+    return box.scrollWidth <= box.clientWidth;
+  })).toBe(true);
+  const profile = await page.context().newPage();
+  await profile.goto(`https://www.threads.com/@${PROFILE}`);
+  await expect(profile.locator('[data-tpd-profile-host]').getByText(longNickname)).toBeVisible();
+  await profile.close();
+  await edit.click();
+  await page.getByRole('button', { name: 'Delete nickname', exact: true }).click();
+  await page.getByRole('button', { name: 'Delete', exact: true }).click();
+  await expect(host.getByRole('button', { name: 'Add nickname' })).toBeVisible();
+  await expect(label).toHaveCount(0);
+});
+
 test('post nicknames align with authors and stay visible beside hidden ghost timestamps', async ({ page }, testInfo) => {
   await saveNickname(page);
   // Reduced from the supplied Threads header: username wrappers, centered

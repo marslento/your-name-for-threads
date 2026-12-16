@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { act } from "react";
 import { fireEvent, within } from "@testing-library/react";
 import { toast } from "sonner";
@@ -353,6 +354,82 @@ afterEach(() => {
   __resetMigrationCoordinatorForTests();
   document.body.replaceChildren();
   surfaceHealth.reset();
+});
+
+describe("thread detail author card", () => {
+  beforeEach(() => {
+    window.history.replaceState(null, "", "/@Demo_Bob/post/Ab_9-?ref=link#reply");
+    document.body.innerHTML = readFileSync("tests/fixtures/threads/thread-detail.html", "utf8");
+  });
+
+  it("uses the profile setting and mounts once outside the link, even without a bio", async () => {
+    const { adapter } = createAdapter();
+    const link = document.querySelector("#author-card > a")!;
+    const details = document.getElementById("details")!;
+    details.firstElementChild!.remove();
+    expect(adapter.isApplicable(page(0))).toBe(true);
+    await reconcile(adapter);
+    await reconcile(adapter);
+    expect(document.querySelectorAll("[data-tpd-profile-host]")).toHaveLength(1);
+    expect(profileHost().previousElementSibling).toBe(link);
+    expect(profileHost().nextElementSibling).toBe(details);
+    expect(profileUi().ui.getByRole("button", { name: t("profile_addNickname") })).toBeTruthy();
+    act(() => adapter.setEnabled(false));
+    expect(adapter.isApplicable(page(0))).toBe(false);
+    expect(document.querySelector("[data-tpd-profile-host]")).toBeNull();
+  });
+
+  it("skips unrelated replies without a sidebar and detects a late or duplicated card", async () => {
+    const { adapter, repository } = createAdapter();
+    const sidebar = document.getElementById("sidebar")!;
+    const duplicate = sidebar.cloneNode(true);
+    sidebar.remove();
+    await reconcile(adapter);
+    const reply = document.createElement("div");
+    reply.innerHTML = '<a role="link" href="/@demo_bob">demo_bob</a><time>1h</time>';
+    document.body.append(reply);
+    const scan = vi.spyOn(document, "querySelectorAll");
+    await reconcile(adapter, 0, { type: "subtree", roots: [reply] });
+    expect(scan).not.toHaveBeenCalled();
+    expect(repository.cachedIdentityCalls).toEqual([]);
+
+    document.body.append(sidebar);
+    await reconcile(adapter, 0, { type: "subtree", roots: [sidebar] });
+    expect(sidebar.contains(profileHost())).toBe(true);
+    document.body.append(duplicate);
+    await reconcile(adapter, 0, { type: "subtree", roots: [duplicate] });
+    expect(document.querySelector("[data-tpd-profile-host]")).toBeNull();
+    document.body.removeChild(duplicate);
+    await reconcile(adapter, 0, { type: "subtree", roots: [duplicate] });
+    expect(sidebar.contains(profileHost())).toBe(true);
+  });
+
+  it("discards a stale lookup if the card is removed before it completes", async () => {
+    const { adapter, repository } = createAdapter();
+    const lookup = deferred<IdentityCacheEntry | null>();
+    repository.getCachedIdentityImplementation = () => lookup.promise;
+    const pending = adapter.reconcile({ page: page(0), scope: { type: "full" } });
+    expect(repository.cachedIdentityCalls).toHaveLength(1);
+    document.getElementById("sidebar")!.remove();
+    lookup.resolve(cached("demo_bob", "123"));
+    await pending;
+    expect(repository.conflictCalls).toEqual([]);
+    expect(document.querySelector("[data-tpd-profile-portal-host]")).toBeNull();
+  });
+
+  it("removes the old author on navigation and waits for the new matching card", async () => {
+    const { adapter } = createAdapter();
+    await reconcile(adapter);
+    const oldHost = profileHost();
+    window.history.pushState(null, "", "/@alice/post/123");
+    await reconcile(adapter, 1);
+    expect(oldHost.isConnected).toBe(false);
+    const card = document.getElementById("author-card")!;
+    card.innerHTML = card.innerHTML.replaceAll("demo_bob", "alice");
+    await reconcile(adapter, 1, { type: "subtree", roots: [card] });
+    fireEvent.click(profileUi().ui.getByRole("button", { name: t("profile_addNickname") }));
+    expect(profilePortalUi().ui.getByText("@alice")).toBeTruthy();
+  });
 });
 
 describe("ProfileSurfaceAdapter", () => {

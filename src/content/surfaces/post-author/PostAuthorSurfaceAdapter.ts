@@ -11,7 +11,12 @@ import type {
   SurfaceReconcileContext,
 } from "../../runtime/types";
 import type { ThreadsSurfaceAdapter } from "../ThreadsSurfaceAdapter";
-import { removeNicknameLabels, renderNicknameLabel } from "../../ui/display/NicknameLabelRenderer";
+import {
+  findExistingNicknameLabel,
+  removeNicknameLabels,
+  renderNicknameLabel,
+} from "../../ui/display/NicknameLabelRenderer";
+import { profileSurfaceRoute, threadAuthorLinks } from "../profile/profileDetector";
 import { deriveAuthorOccurrence } from "./deriveAuthorOccurrence";
 import { resolveContactForOccurrence } from "./resolveContactForOccurrence";
 import { resolveSeparatorPlan } from "./separatorStrategy";
@@ -42,6 +47,7 @@ export class PostAuthorSurfaceAdapter implements ThreadsSurfaceAdapter {
   private readonly observedThreadsUserIds = new Map<string, string>();
   private activeGeneration: number | null = null;
   private didFullScan = false;
+  private threadNickname: string | undefined;
   private settings: ExtensionSettings;
   // Bumped only when the global enable/disable flag changes, so a
   // batch/retry already scheduled under a prior epoch (e.g. queued before
@@ -88,10 +94,23 @@ export class PostAuthorSurfaceAdapter implements ThreadsSurfaceAdapter {
     if (this.activeGeneration !== generation) {
       this.unresolved.clear();
       if (this.activeGeneration !== null) this.observedThreadsUserIds.clear();
+      this.threadNickname = undefined;
       this.activeGeneration = generation;
       this.didFullScan = false;
     }
     if (context.scope.type === "full") {
+      const route = profileSurfaceRoute(context.page.url);
+      if (route?.kind === "thread") {
+        const nickname = resolveContactForOccurrence(
+          route,
+          this.options.contactStore,
+          this.observedThreadsUserIds.get(route.username),
+        )?.nickname;
+        if (this.didFullScan && nickname !== this.threadNickname) {
+          this.refreshThreadAuthor(context.page.document, route.username);
+        }
+        this.threadNickname = nickname;
+      }
       if (this.didFullScan) return;
       this.didFullScan = true;
     }
@@ -123,11 +142,25 @@ export class PostAuthorSurfaceAdapter implements ThreadsSurfaceAdapter {
   }
 
   private reset(document: Document): void {
+    this.threadNickname = undefined;
     this.unresolved.clear();
     this.observedThreadsUserIds.clear();
     this.activeGeneration = null;
     this.didFullScan = false;
     removeNicknameLabels(document);
+  }
+
+  // A sidebar save changes the store without changing the post DOM. Refresh
+  // only this author's rows, preserving the single full scan per navigation.
+  private refreshThreadAuthor(document: Document, username: string): void {
+    this.unresolved.take(username);
+    for (const link of threadAuthorLinks(document, username)) {
+      const occurrence = deriveAuthorOccurrence(link, document);
+      if (!occurrence) continue;
+      const row = findExistingNicknameLabel(occurrence)?.parentElement;
+      if (row) removeNicknameLabels(row);
+      this.handleOccurrence(occurrence);
+    }
   }
 
   identityDiscovered(username: string, threadsUserId: string): void {

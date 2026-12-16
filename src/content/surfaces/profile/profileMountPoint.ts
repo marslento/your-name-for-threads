@@ -1,5 +1,3 @@
-import { findProfileIdentityRow } from "./profileDetector";
-
 export interface ProfileMountPoint {
   readonly parent: HTMLElement;
   readonly before: Element | null;
@@ -7,10 +5,9 @@ export interface ProfileMountPoint {
 
 export function resolveProfileMountPoint(
   document: Document,
-  username: string,
+  identityRow: HTMLElement | null,
 ): ProfileMountPoint | null {
   try {
-    const identityRow = findProfileIdentityRow(document, username);
     if (!identityRow || !identityRow.isConnected) return null;
 
     const parent = identityRow.parentElement;
