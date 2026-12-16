@@ -4,6 +4,13 @@ Notable changes to Your Name for Threads are recorded here. The format follows [
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-16
+
+### Added
+
+- Add, edit or delete the author's nickname from the right sidebar of a single Threads post. Changes appear beside the author's posts on the page and in the same directory used by the profile editor.
+- When Threads removes the sidebar on narrower screens, the editor closes and discards unsaved changes. Widen the window to see the last saved nickname.
+
 ## [1.1.1] - 2026-10-11
 
 ### Changed

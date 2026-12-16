@@ -116,12 +116,49 @@ describe("findProfileIdentityRow", () => {
   });
 });
 
+describe("thread detail detection", () => {
+  const url = "https://www.threads.com/@demo_bob/post/Ab_9-";
+
+  it("ignores a compact avatar/handle link for the author outside the sidebar", () => {
+    loadFixture("thread-detail.html");
+    document.getElementById("author-card")!.remove();
+    const quotes = document.getElementById("quotes")!;
+    quotes.innerHTML = quotes.innerHTML.replaceAll("other", "demo_bob");
+    expect(detectProfile(document, url)).toBeNull();
+  });
+
+  it.each(["", "id/more", "a%2Fb", "a.b", "id%20"])("rejects an invalid post ID: %s", (id) => {
+    loadFixture("thread-detail.html");
+    expect(detectProfile(document, `https://www.threads.com/@demo_bob/post/${id}`)).toBeNull();
+  });
+
+  it.each([
+    ['href="/@demo_bob"', 'href="/@other"'],
+    ['href="/@demo_bob"', 'href="https://example.org/@demo_bob"'],
+    ["<span>demo_bob</span>", "<span>other</span>"],
+    ["<img", "<span"],
+    ['role="link"', 'aria-busy="true" role="link"'],
+  ])("requires matching card evidence when %s changes to %s", (from, to) => {
+    loadFixture("thread-detail.html");
+    const card = document.getElementById("author-card")!;
+    card.innerHTML = card.innerHTML.replace(from, to);
+    expect(detectProfile(document, url)).toBeNull();
+  });
+
+  it.each(["dialog", "article", "feed", "button"])("skips lookalikes inside a %s", (role) => {
+    loadFixture("thread-detail.html");
+    document.getElementById("sidebar")!.setAttribute("role", role);
+    expect(detectProfile(document, url)).toBeNull();
+  });
+});
+
 describe("detectProfile", () => {
   it("detects a structured profile without a bio, tags, posts, or public-account controls", () => {
     loadFixture("profile-without-bio.html");
 
     expect(detectProfile(document, "https://www.threads.com/@PrivateAccount")).toEqual({
       username: "privateaccount",
+      identityRow: findProfileIdentityRow(document, "privateaccount"),
     });
   });
 
@@ -130,6 +167,7 @@ describe("detectProfile", () => {
 
     expect(detectProfile(document, "https://www.threads.com/@Alice")).toEqual({
       username: "alice",
+      identityRow: findProfileIdentityRow(document, "alice"),
     });
   });
 
@@ -138,6 +176,7 @@ describe("detectProfile", () => {
 
     expect(detectProfile(document, "https://www.threads.com/@OwnAccount")).toEqual({
       username: "ownaccount",
+      identityRow: findProfileIdentityRow(document, "ownaccount"),
     });
   });
 
@@ -159,6 +198,7 @@ describe("detectProfile", () => {
 
     expect(detectProfile(document, "https://www.threads.com/@Alice")).toEqual({
       username: "alice",
+      identityRow: findProfileIdentityRow(document, "alice"),
     });
   });
 
@@ -189,8 +229,9 @@ describe("detectProfile", () => {
     const first = detectProfile(document, "https://www.threads.com/@Alice");
     const second = detectProfile(document, "https://www.threads.com/@Alice");
 
-    expect(first).toEqual({ username: "alice" });
-    expect(second).toEqual({ username: "alice" });
+    const identityRow = findProfileIdentityRow(document, "alice");
+    expect(first).toEqual({ username: "alice", identityRow });
+    expect(second).toEqual({ username: "alice", identityRow });
     expect(first).not.toBe(second);
     expect(Object.isFrozen(first)).toBe(true);
   });

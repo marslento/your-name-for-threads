@@ -2,6 +2,7 @@
 
 import { afterEach, describe, expect, it } from "vitest";
 
+import { findProfileIdentityRow } from "../../src/content/surfaces/profile/profileDetector";
 import { resolveProfileMountPoint } from "../../src/content/surfaces/profile/profileMountPoint";
 
 afterEach(() => {
@@ -30,7 +31,7 @@ describe("resolveProfileMountPoint", () => {
     const identityRow = container.children[0];
     const bio = container.children[1];
 
-    const point = resolveProfileMountPoint(document, "alice");
+    const point = resolveProfileMountPoint(document, findProfileIdentityRow(document, "alice"));
 
     expect(point).toEqual({ parent: container, before: bio });
 
@@ -49,7 +50,7 @@ describe("resolveProfileMountPoint", () => {
     const container = document.querySelector(".x1a8lsjc")!;
     const followers = container.children[1];
 
-    const point = resolveProfileMountPoint(document, "alice");
+    const point = resolveProfileMountPoint(document, findProfileIdentityRow(document, "alice"));
 
     expect(point).toEqual({ parent: container, before: followers });
   });
@@ -58,7 +59,7 @@ describe("resolveProfileMountPoint", () => {
     document.body.innerHTML = `<div class="x1a8lsjc">${identityRowMarkup("alice")}</div>`;
     const container = document.querySelector(".x1a8lsjc")!;
 
-    const point = resolveProfileMountPoint(document, "alice");
+    const point = resolveProfileMountPoint(document, findProfileIdentityRow(document, "alice"));
 
     expect(point).toEqual({ parent: container, before: null });
     expect(Object.isFrozen(point)).toBe(true);
@@ -67,8 +68,9 @@ describe("resolveProfileMountPoint", () => {
   it("returns a fresh equivalent frozen descriptor on repeated resolution", () => {
     document.body.innerHTML = `<div class="x1a8lsjc">${identityRowMarkup("alice")}</div>`;
 
-    const first = resolveProfileMountPoint(document, "alice");
-    const second = resolveProfileMountPoint(document, "alice");
+    const row = findProfileIdentityRow(document, "alice");
+    const first = resolveProfileMountPoint(document, row);
+    const second = resolveProfileMountPoint(document, row);
 
     expect(first).toEqual(second);
     expect(first).not.toBe(second);
@@ -79,7 +81,7 @@ describe("resolveProfileMountPoint", () => {
   it("fails closed when no identity row matches the requested username", () => {
     document.body.innerHTML = `<div class="x1a8lsjc">${identityRowMarkup("bob")}</div>`;
 
-    expect(resolveProfileMountPoint(document, "alice")).toBeNull();
+    expect(resolveProfileMountPoint(document, findProfileIdentityRow(document, "alice"))).toBeNull();
   });
 
   it("anchors before whatever follows even when it is a post or feed element, without mounting into it", () => {
@@ -92,7 +94,7 @@ describe("resolveProfileMountPoint", () => {
     const container = document.querySelector(".x1a8lsjc")!;
     const feed = document.querySelector('[role="feed"]')!;
 
-    const point = resolveProfileMountPoint(document, "alice");
+    const point = resolveProfileMountPoint(document, findProfileIdentityRow(document, "alice"));
 
     expect(point).toEqual({ parent: container, before: feed });
     expect(point?.parent).not.toBe(feed);
@@ -100,19 +102,20 @@ describe("resolveProfileMountPoint", () => {
 
   it("fails closed when the identity row is removed from the document", () => {
     document.body.innerHTML = `<div class="x1a8lsjc">${identityRowMarkup("alice")}</div>`;
+    const row = findProfileIdentityRow(document, "alice");
     document.querySelector(".x1a8lsjc")!.remove();
 
-    expect(resolveProfileMountPoint(document, "alice")).toBeNull();
+    expect(resolveProfileMountPoint(document, row)).toBeNull();
   });
 
-  it("fails closed when DOM selection throws", () => {
-    const hostileDocument = {
-      querySelectorAll: (): never => {
+  it("fails closed when DOM traversal throws", () => {
+    const hostileRow = {
+      get isConnected(): never {
         throw new Error("hostile DOM");
       },
-    } as unknown as Document;
+    } as unknown as HTMLElement;
 
-    expect(() => resolveProfileMountPoint(hostileDocument, "alice")).not.toThrow();
-    expect(resolveProfileMountPoint(hostileDocument, "alice")).toBeNull();
+    expect(() => resolveProfileMountPoint(document, hostileRow)).not.toThrow();
+    expect(resolveProfileMountPoint(document, hostileRow)).toBeNull();
   });
 });

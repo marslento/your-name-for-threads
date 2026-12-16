@@ -28,7 +28,8 @@ import { ProfileToaster, showProfileToast } from "../../ui/profile/profileToasts
 import {
   detectProfile,
   findProfileIdentityRow,
-  profilePageRouteUsername,
+  profileSurfaceRoute,
+  touchesThreadAuthorCard,
 } from "./profileDetector";
 import { resolveProfileIdentity } from "./profileIdentity";
 import { resolveProfileMountPoint } from "./profileMountPoint";
@@ -210,7 +211,7 @@ export class ProfileSurfaceAdapter implements ThreadsSurfaceAdapter {
   isApplicable(context: PageContext): boolean {
     if (!this.enabled) return false;
     try {
-      return profilePageRouteUsername(context.url) !== null;
+      return profileSurfaceRoute(context.url) !== null;
     } catch {
       return false;
     }
@@ -236,12 +237,7 @@ export class ProfileSurfaceAdapter implements ThreadsSurfaceAdapter {
       this.removeMount();
       return;
     }
-    const nextProfileDom = this.captureProfileDom(context.page.document, profile.username);
-    if (!nextProfileDom) {
-      this.profileDom = null;
-      this.removeMount();
-      return;
-    }
+    const nextProfileDom = this.captureProfileDom(profile.identityRow);
     if (
       this.mounted &&
       previousProfileDom &&
@@ -268,7 +264,7 @@ export class ProfileSurfaceAdapter implements ThreadsSurfaceAdapter {
       return;
     }
 
-    if (!resolveProfileMountPoint(context.page.document, profile.username)) {
+    if (!resolveProfileMountPoint(context.page.document, profile.identityRow)) {
       this.removeMount();
       return;
     }
@@ -296,8 +292,8 @@ export class ProfileSurfaceAdapter implements ThreadsSurfaceAdapter {
     }
 
     this.removeMount();
-    const mountPoint = resolveProfileMountPoint(context.page.document, profile.username);
-    if (!mountPoint || !this.isCurrent(context, profile.username, revision)) return;
+    const mountPoint = resolveProfileMountPoint(context.page.document, profile.identityRow);
+    if (!mountPoint) return;
 
     const host = context.page.document.createElement("div");
     host.dataset.tpdProfileHost = "";
@@ -458,6 +454,8 @@ export class ProfileSurfaceAdapter implements ThreadsSurfaceAdapter {
   private isRelevant(context: SurfaceReconcileContext): boolean {
     if (context.scope.type === "full") return true;
 
+    const route = profileSurfaceRoute(context.page.url);
+    if (!route) return false;
     return context.scope.roots.some((root) => {
       if (
         root === context.page.document ||
@@ -487,6 +485,9 @@ export class ProfileSurfaceAdapter implements ThreadsSurfaceAdapter {
         root.nodeType === Node.ELEMENT_NODE
           ? (root as Element)
           : root.parentElement;
+      if (element && route.kind === "thread") {
+        return touchesThreadAuthorCard(element, route.username);
+      }
       if (!element?.isConnected) return false;
       if (element.matches("[data-tpd-profile-host]")) return true;
       // A newly added *safe* sibling of the identity row (e.g. Bio
@@ -509,9 +510,7 @@ export class ProfileSurfaceAdapter implements ThreadsSurfaceAdapter {
       // captured (e.g. right after startup or cleanup()).
       if (this.mounted || this.profileDom) return false;
 
-      const routeUsername = profilePageRouteUsername(context.page.url);
-      if (!routeUsername) return false;
-      const identityRow = findProfileIdentityRow(context.page.document, routeUsername);
+      const identityRow = findProfileIdentityRow(context.page.document, route.username);
       if (!identityRow) return false;
       return (
         element === identityRow || element.contains(identityRow) || identityRow.contains(element)
@@ -519,10 +518,7 @@ export class ProfileSurfaceAdapter implements ThreadsSurfaceAdapter {
     });
   }
 
-  private captureProfileDom(document: Document, username: string): ProfileDomSnapshot | null {
-    const identityRow = findProfileIdentityRow(document, username);
-    if (!identityRow || !identityRow.isConnected) return null;
-
+  private captureProfileDom(identityRow: HTMLElement): ProfileDomSnapshot {
     let metadata = identityRow.nextElementSibling;
     if (metadata === this.mounted?.host) metadata = metadata.nextElementSibling;
 
@@ -549,7 +545,8 @@ export class ProfileSurfaceAdapter implements ThreadsSurfaceAdapter {
     if (!this.isGenerationCurrent(context)) return false;
     try {
       const liveUrl = context.page.document.defaultView?.location.href ?? context.page.url;
-      return detectProfile(context.page.document, liveUrl)?.username === username;
+      const profile = detectProfile(context.page.document, liveUrl);
+      return profile?.username === username && profile.identityRow === this.profileDom?.identityRow;
     } catch {
       return false;
     }

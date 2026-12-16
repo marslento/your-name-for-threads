@@ -1,3 +1,4 @@
+// @vitest-environment-options {"url":"https://www.threads.com/"}
 import { afterEach, describe, expect, it } from "vitest";
 
 import { PostAuthorSurfaceAdapter } from "../../src/content/surfaces/post-author/PostAuthorSurfaceAdapter";
@@ -116,6 +117,33 @@ afterEach(() => {
 });
 
 describe("PostAuthorSurfaceAdapter", () => {
+  it("refreshes only the thread author's labels, including removal of their separators", async () => {
+    document.body.innerHTML = feedPost("alice") + feedPost("alice2");
+    const [author, other] = document.querySelectorAll(".post");
+    const original = author.textContent;
+    const store = new FakeContactStore();
+    store.seed(contact({ username: "alice2", id: "other", nickname: "Other" }));
+    const adapter = new PostAuthorSurfaceAdapter({
+      contactStore: store,
+      settings: DEFAULT_EXTENSION_SETTINGS,
+      getCurrentGeneration: () => 0,
+    });
+    const refresh = () => reconcile(adapter, { type: "full" }, page("https://www.threads.com/@alice/post/Ab_9-"));
+    await refresh();
+    const otherLabel = other.querySelector("[data-tpd-nickname]");
+    expect(otherLabel?.textContent).toBe("[Other]");
+    for (const nickname of ["First", "Second"]) {
+      store.seed(contact({ nickname }));
+      await refresh();
+      expect(author.querySelectorAll("[data-tpd-nickname]")).toHaveLength(1);
+      expect(author.querySelector("[data-tpd-nickname]")?.textContent).toBe(`[${nickname}]`);
+    }
+    store.byUsername.delete("alice");
+    await refresh();
+    expect(author.textContent).toBe(original);
+    expect(other.querySelector("[data-tpd-nickname]")).toBe(otherLabel);
+  });
+
   it("renders a nickname for a feed occurrence when the feed surface is enabled", async () => {
     document.body.innerHTML = feedPost("alice");
     const store = new FakeContactStore();
